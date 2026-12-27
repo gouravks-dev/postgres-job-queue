@@ -8,7 +8,8 @@ A multi-tenant job queue on PostgreSQL. Java and Spring Boot in `backend/`, Reac
 
 ## Commands
 - Everything: `cp .env.example .env && docker compose up --build`
-- Backend tests: `cd backend && sh mvnw test`
+- Backend tests and coverage: `cd backend && ./mvnw verify` (Docker must be running, for Testcontainers)
+- Smoke test against a running stack: `bash scripts/smoke-test.sh`
 - Frontend: `cd frontend && npm ci && npm run lint && npm run build`
 
 Update this list when a story adds a command.
