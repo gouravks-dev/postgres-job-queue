@@ -475,10 +475,11 @@ Depends on: JQ-101
 
 #### JQ-103 Test harness and CI (5 points)
 Depends on: JQ-101
-- [ ] Add Testcontainers for Postgres and Redis
-- [ ] Write tests for current behaviour first: submit, claim, retry, DLQ
-- [ ] GitHub Actions on every pull request: backend tests, frontend lint and build, Docker build
-- [ ] Turn on Dependabot, secret scanning and CodeQL
+- [x] Add Testcontainers for Postgres and Redis
+- [x] Write tests for current behaviour first: submit, claim, retry, DLQ
+- [x] GitHub Actions on every pull request: backend tests, frontend lint and build, Docker smoke test
+- [x] Dependabot version updates and CodeQL
+- [ ] Turn on Dependabot alerts and secret scanning in the repository settings
 
 **Accepted when:** a deliberately broken claim query turns CI red.
 
