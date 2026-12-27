@@ -1,7 +1,12 @@
 package com.example.backend;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +50,23 @@ class JobSubmissionTest {
                 .containsEntry("status", "PENDING")
                 .containsEntry("attempts", 0)
                 .containsEntry("idempotency_key", "key-1");
+    }
+
+    @Test
+    void returnsThePayloadExactlyAsSubmittedWithIsoTimestamps() throws Exception {
+        String body = """
+                {"payload": {"type": "report", "nested": {"items": [1, 2.5, "three", null, true]}}}
+                """;
+        MockHttpServletResponse created = mvc.perform(post("/api/jobs")
+                .header("X-Tenant-Id", "tenant-a")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+                .andReturn().getResponse();
+
+        mvc.perform(get("/api/jobs/" + jobId(created)).header("X-Tenant-Id", "tenant-a"))
+                .andExpect(status().isOk())
+                .andExpect(content().json(body))
+                .andExpect(jsonPath("$.createdAt").value(matchesPattern("\\d{4}-\\d{2}-\\d{2}T.*Z")));
     }
 
     @Test
