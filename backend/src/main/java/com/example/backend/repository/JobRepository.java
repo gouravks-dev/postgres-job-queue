@@ -69,7 +69,6 @@ public interface JobRepository extends JpaRepository<JobEntity, UUID> {
                 )
                 AND COALESCE(rc.running_count, 0) < :maxRunningPerTenant
             ORDER BY j.created_at ASC
-            FOR UPDATE SKIP LOCKED
             LIMIT 1
             """, nativeQuery = true)
     Optional<JobEntity> findOneAvailableJobForUpdateSkipLockedWithTenantQuota(
