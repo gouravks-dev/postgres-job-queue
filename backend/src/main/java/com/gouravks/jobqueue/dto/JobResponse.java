@@ -1,7 +1,7 @@
 package com.gouravks.jobqueue.dto;
 
 import com.gouravks.jobqueue.model.JobStatus;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
 import java.util.UUID;

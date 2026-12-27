@@ -4,7 +4,7 @@ import com.gouravks.jobqueue.model.JobEntity;
 import com.gouravks.jobqueue.repository.JobRepository;
 import com.gouravks.jobqueue.service.JobSummaryService;
 import com.gouravks.jobqueue.ws.WsPublisher;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;

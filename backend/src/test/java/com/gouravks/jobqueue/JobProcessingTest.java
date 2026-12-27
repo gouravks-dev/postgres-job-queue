@@ -13,7 +13,7 @@ import com.gouravks.jobqueue.support.IntegrationTest;
 import com.gouravks.jobqueue.support.QueueDatabase;
 import com.gouravks.jobqueue.worker.JobClaimService;
 import com.gouravks.jobqueue.worker.JobProcessingService;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 @IntegrationTest
 class JobProcessingTest {

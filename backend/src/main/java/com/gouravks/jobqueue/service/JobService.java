@@ -11,7 +11,7 @@ import com.gouravks.jobqueue.model.JobStatus;
 import com.gouravks.jobqueue.repository.JobRepository;
 import com.gouravks.jobqueue.tenant.TenantContext;
 import com.gouravks.jobqueue.ws.WsPublisher;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import com.gouravks.jobqueue.ratelimit.RateLimitService;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -32,7 +32,7 @@ import java.util.UUID;
 public class JobService {
 
     private final JobRepository jobRepository;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper jsonMapper;
     private static final int MAX_CONCURRENT_RUNNING_JOBS = 5;
     private final RateLimitService rateLimitService;
     private final JobSummaryService jobSummaryService;
@@ -40,10 +40,10 @@ public class JobService {
     private static final Logger log = LoggerFactory.getLogger(JobService.class);
     private final JobMetrics jobMetrics;
 
-    public JobService(JobRepository jobRepository, ObjectMapper objectMapper, RateLimitService rateLimitService,
+    public JobService(JobRepository jobRepository, JsonMapper jsonMapper, RateLimitService rateLimitService,
             JobSummaryService jobSummaryService, WsPublisher wsPublisher, JobMetrics jobMetrics) {
         this.jobRepository = jobRepository;
-        this.objectMapper = objectMapper;
+        this.jsonMapper = jsonMapper;
         this.rateLimitService = rateLimitService;
         this.jobSummaryService = jobSummaryService;
         this.wsPublisher = wsPublisher;
@@ -88,7 +88,7 @@ public class JobService {
         job.setIdempotencyKey(idempotencyKey);
 
         try {
-            job.setPayload(objectMapper.valueToTree(request.getPayload()));
+            job.setPayload(jsonMapper.valueToTree(request.getPayload()));
         } catch (Exception e) {
             throw new RuntimeException("Invalid payload JSON", e);
         }
