@@ -1,346 +1,219 @@
-# Job Queue System (Spring Boot + Postgres + Redis + WebSocket + React)
+# Postgres Job Queue
 
-A multi-tenant background job processing system (DB-backed queue) with:
-- Job submission + idempotency
-- Distributed-safe workers (lease + SKIP LOCKED claim)
-- Retries + Dead Letter Queue (DLQ)
-- Per-tenant quotas + rate limiting (Redis)
-- Live dashboard updates via WebSocket (STOMP)
-- Simple React (Vite) admin dashboard
-- Docker Compose to run everything
+A multi-tenant background job queue built on PostgreSQL, with leased workers, automatic retries, a dead letter queue and a live dashboard.
 
----
+![Java 17](https://img.shields.io/badge/Java-17-orange)
+![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4-6DB33F)
+![PostgreSQL 15](https://img.shields.io/badge/PostgreSQL-15-4169E1)
+![Redis 7](https://img.shields.io/badge/Redis-7-DC382D)
+![React 19](https://img.shields.io/badge/React-19-61DAFB)
 
-## ✅ Tech Stack
+Clients submit jobs over REST. Workers claim them from a Postgres table with `FOR UPDATE SKIP LOCKED`, so no separate message broker is needed. Every status change is pushed to the dashboard over WebSocket.
 
-**Backend**
-- Java 17 + Spring Boot
-- Spring Web (REST APIs)
-- Spring Data JPA + Flyway
-- Postgres (jobs storage + queue)
-- Redis (rate limit counters)
-- Spring WebSocket (STOMP)
-- Spring Actuator + Micrometer (metrics + health)
+The job itself is simulated: a worker sleeps for two seconds, then succeeds or fails. The project is about the queue around it.
 
-**Frontend**
-- React + Vite
-- STOMP WebSocket client (`@stomp/stompjs`)
+**Contents:** [Features](#features) · [Architecture](#architecture) · [Quick start](#quick-start) · [How it works](#how-it-works) · [API](#api) · [WebSocket events](#websocket-events) · [Configuration](#configuration) · [Observability](#observability) · [Design decisions](#design-decisions) · [Known limitations](#known-limitations) · [Documents](#project-documents)
 
-**Infra**
-- Docker Compose (Postgres + Redis + Backend + Frontend)
+## Features
 
----
+- **Safe concurrent claiming:** workers on any number of instances can poll the same table without claiming the same pending job twice.
+- **Crash recovery:** each claim holds a 30-second lease. If a worker dies, the job becomes claimable again when the lease expires.
+- **Retries and dead letter queue:** a failed job is retried up to three attempts in total, then moved to `DLQ` with its last error.
+- **Idempotent submission:** an optional key, unique per tenant, returns the existing job instead of creating a duplicate.
+- **Per-tenant limits:** 10 submissions a minute, counted in Redis, and a target of 5 running jobs.
+- **Live dashboard:** React UI with summary counts, status filter, paging and a DLQ tab.
 
-## ✅ Features
+## Architecture
 
-### Job Queue Core
-- Job states: `PENDING → RUNNING → DONE`
-- Failure path: `RUNNING → PENDING (retry)` and eventually `DLQ`
-
-### Safety / Reliability
-- Exactly-one worker claim using Postgres:
-  `SELECT ... FOR UPDATE SKIP LOCKED`
-- Lease mechanism:
-  - worker sets `lease_until = now + 30s`
-  - expired lease jobs become reclaimable
-
-### Multi-Tenant Support
-- Tenant identified using request header:
-  `X-Tenant-Id: user1`
-- Jobs are isolated per tenant in API + UI
-
-### Rate Limits / Quotas (per tenant)
-- Concurrency limit: max **5 RUNNING jobs** per tenant
-- Rate limiting: max **10 job submissions / minute** per tenant (Redis)
-
-### DLQ (Dead Letter Queue)
-- After `maxAttempts` failures, job goes to `DLQ`
-- DLQ jobs are visible in dashboard
-
-### Live Dashboard
-- WebSocket topics per tenant:
-  - `/topic/tenant/{tenantId}/jobs`
-  - `/topic/tenant/{tenantId}/summary`
-- UI updates live without polling
-
----
-
-## ✅ Project Structure
-
-```
-job-queue-system/
-├── backend/              # Spring Boot
-├── frontend/             # React Vite
-├── docker-compose.yml
-└── .env
+```mermaid
+flowchart LR
+    UI["React dashboard"] -->|REST| API["Job API"]
+    WS["STOMP broker"] -->|live updates| UI
+    subgraph backend["Spring Boot instance"]
+        API
+        W["Worker threads x4"]
+        WS
+    end
+    API -->|rate limit counters| R[("Redis")]
+    API -->|insert and query jobs| P[("PostgreSQL")]
+    W -->|claim and update jobs| P
+    API --> WS
+    W --> WS
 ```
 
----
+The API and the workers run in the same Spring Boot process. Set `jobs.worker.enabled=false` to run an instance that only serves the API.
 
-## ✅ Setup & Run Locally
+| Path | Contents |
+|---|---|
+| `backend/.../controller`, `service` | REST endpoints, submission and query logic |
+| `backend/.../worker` | Polling, claiming, processing, retry and DLQ handling |
+| `backend/.../repository` | JPA repository, including the native claim query |
+| `backend/.../ratelimit`, `tenant` | Redis rate limiter, tenant resolution from the request header |
+| `backend/.../ws`, `metrics` | WebSocket publishing, Micrometer counters |
+| `backend/src/main/resources/db/migration` | Flyway schema |
+| `frontend/src` | React dashboard and STOMP client |
 
-### 1) Clone the repo
+## Quick start
+
+You need Docker with Compose.
+
 ```bash
-git clone <YOUR_REPO_URL>
-cd job-queue-system
-```
-
-### 2) Start everything with Docker
-```bash
+git clone https://github.com/gouravks-dev/postgres-job-queue.git
+cd postgres-job-queue
+cp .env.example .env
 docker compose up --build
 ```
 
-**✅ Services:**
-- **Backend:** http://localhost:8080
-- **Frontend:** http://localhost:5173
-- **Postgres:** localhost:5432
-- **Redis:** localhost:6379
+| Service | Address |
+|---|---|
+| Dashboard | http://localhost:5173 |
+| API | http://localhost:8080 |
+| Health | http://localhost:8080/actuator/health |
 
-### 3) Verify health endpoints
+Submit a job and watch it move from `PENDING` to `RUNNING` to `DONE`:
+
 ```bash
-curl http://localhost:8080/actuator/health
-curl http://localhost:8080/actuator/health/readiness
-curl http://localhost:8080/actuator/health/liveness
+curl -X POST http://localhost:8080/api/jobs \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-Id: user1" \
+  -d '{"payload": {"type": "demo"}, "idempotencyKey": "job-1"}'
 ```
 
----
+Set `"shouldFail": true` in the payload to see retries and the DLQ. Other jobs also fail at random about 10% of the time, on purpose, so that retries show up in normal use.
 
-## ✅ Backend REST APIs
-### Submit Job
-**POST** `/api/jobs`
+Stop with `docker compose down`. Add `-v` to delete the database as well.
 
-**Headers:**
+### Run without containers for the apps
+
+Needs JDK 17 or later and Node 20.19 or later. The backend defaults match `.env.example`.
+
+```bash
+docker compose up -d postgres redis
+(cd backend && sh mvnw spring-boot:run)
+(cd frontend && npm ci && npm run dev)     # in a second terminal
 ```
-X-Tenant-Id: user1
+
+## How it works
+
+### Job lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: submitted
+    PENDING --> RUNNING: claimed, lease set
+    RUNNING --> DONE: success
+    RUNNING --> PENDING: failed, attempts left
+    RUNNING --> RUNNING: lease expired, claimed again
+    RUNNING --> DLQ: third failure
+    DONE --> [*]
+    DLQ --> [*]
 ```
 
-**Body:**
+### Claiming a job
+
+Each worker thread polls once a second. In one short transaction it:
+
+1. Selects the oldest job that is `PENDING`, or `RUNNING` with an expired lease, for a tenant that has fewer than 5 active jobs.
+2. Locks that row with `FOR UPDATE SKIP LOCKED`, so other workers pass over it instead of waiting.
+3. Sets `status = 'RUNNING'` and `lease_until = now + 30s`, then commits.
+
+The work happens after the commit, so no row lock is held while a job runs.
+
+### Delivery guarantee
+
+Delivery is **at least once**. A job whose worker crashes, or that runs longer than its lease, is claimed again. Real job handlers should therefore be idempotent.
+
+### Idempotent submission
+
+A partial unique index on `(tenant_id, idempotency_key)` enforces one job per key. A repeated request returns the original `jobId` with `"deduplicated": true`. Repeated requests still count towards the rate limit.
+
+## API
+
+Send the tenant in the `X-Tenant-Id` header. Without it, requests use `default-tenant`. A tenant can only read its own jobs.
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/jobs` | Submit a job |
+| `GET` | `/api/jobs/{jobId}` | Get one job |
+| `GET` | `/api/jobs?status=&page=0&size=20` | List jobs, newest first. `status` is optional: `PENDING`, `RUNNING`, `DONE` or `DLQ` |
+| `GET` | `/api/jobs/dlq?page=0&size=20` | List dead-lettered jobs |
+| `GET` | `/api/jobs/summary` | Counts by status |
+
+`POST /api/jobs` takes a JSON `payload` (required) and an `idempotencyKey` (optional, up to 200 characters), and returns:
+
 ```json
 {
-  "payload": { "type": "demo", "shouldFail": false },
-  "idempotencyKey": "abc-123"
+  "jobId": "5b0c2f0e-6c0b-4a55-9d0e-0f6c3c1c8a11",
+  "status": "PENDING",
+  "deduplicated": false
 }
 ```
 
-### Get Job By ID
-**GET** `/api/jobs/{jobId}`
+Errors share one JSON shape: `timestamp`, `status`, `error`, `message`, `path`, `tenantId`.
 
-### List Jobs (paged)
-**GET** `/api/jobs?page=0&size=20`
+| Status | `error` | Cause |
+|---|---|---|
+| 404 | `NOT_FOUND` | The job doesn't exist or belongs to another tenant |
+| 429 | `RATE_LIMIT_EXCEEDED` | More than 10 submissions in the current minute. Sends `Retry-After: 60` |
+| 429 | `QUOTA_EXCEEDED` | The tenant already has 5 jobs in `RUNNING` |
+| 500 | `INTERNAL_ERROR` | Any other error, currently including invalid input |
 
-**Optional filter:**
-```
-GET /api/jobs?status=DONE&page=0&size=20
-```
+## WebSocket events
 
-### DLQ Jobs (paged)
-**GET** `/api/jobs?status=DLQ&page=0&size=20`
+Connect a STOMP client to `ws://localhost:8080/ws` and subscribe to:
 
-### Summary
-**GET** `/api/jobs/summary`
+| Topic | Event | Fields |
+|---|---|---|
+| `/topic/tenant/{tenantId}/jobs` | `JOB_UPDATED` | `jobId`, `status`, `attempts`, `maxAttempts`, `updatedAt` |
+| `/topic/tenant/{tenantId}/summary` | `SUMMARY_UPDATED` | `pending`, `running`, `done`, `dlq`, `timestamp` |
 
----
+## Configuration
 
-## ✅ Demo Checklist (Full End-to-End)
-**Copy paste these commands in order.**  
-**Open frontend dashboard first:** http://localhost:5173
+Worker settings live in `backend/src/main/resources/application.yml` and can be overridden with environment variables.
 
-### ✅ Demo 1: Basic job success flow (PENDING → RUNNING → DONE)
+| Property | Default | Meaning |
+|---|---|---|
+| `jobs.worker.enabled` | `true` | Run workers in this instance |
+| `jobs.worker.concurrency` | `4` | Worker threads per instance |
+| `jobs.worker.poll-interval-ms` | `1000` | Delay between polls, per thread |
+| `jobs.worker.lease-seconds` | `30` | Lease length. Keep it longer than your slowest job |
 
-**📌 Submit a successful job**
-```bash
-curl -X POST http://localhost:8080/api/jobs \
-  -H "Content-Type: application/json" \
-  -H "X-Tenant-Id: user1" \
-  -d '{"payload":{"type":"demo","shouldFail":false},"idempotencyKey":"success-1"}'
-```
+The rate limit (10 a minute), running quota (5) and maximum attempts (3) are constants in the code. With the default four threads, a single instance never reaches the quota of 5.
 
-**📌 Observe dashboard live updates:**
-- Pending increments
-- Running increments
-- Done increments
+## Observability
 
-**📌 Confirm summary via REST**
-```bash
-curl -H "X-Tenant-Id: user1" http://localhost:8080/api/jobs/summary
-```
+- **Health:** `/actuator/health`, with `/liveness` and `/readiness` probes.
+- **Metrics:** `/actuator/metrics/{name}` for `jobs_submitted_total`, `jobs_completed_total`, `jobs_failed_total`, `jobs_retried_total`, `jobs_dlq_total` and `jobs_concurrency_quota_blocked_total`.
+- **Logs:** key events carry the tenant and job ID, for example `event=JOB_CLAIMED`.
 
-### ✅ Demo 2: Retry + DLQ flow (RUNNING → PENDING → ... → DLQ)
-**📌 Submit a job that always fails**
-```bash
-curl -X POST http://localhost:8080/api/jobs \
-  -H "Content-Type: application/json" \
-  -H "X-Tenant-Id: user1" \
-  -d '{"payload":{"type":"demo","shouldFail":true},"idempotencyKey":"fail-1"}'
-```
+## Design decisions
 
-**📌 Watch retries happen and finally DLQ in dashboard**
+| Decision | Why | Cost |
+|---|---|---|
+| Postgres as the queue | One durable store, jobs can be inspected with SQL, no broker to run | Throughput is bounded by the database |
+| `SKIP LOCKED` claims | Workers never block each other on a locked job | Needs polling, which adds up to about a second of latency |
+| Leases instead of long row locks | Survives worker crashes, keeps transactions short | A slow job can run twice |
+| Fixed-window rate limit in Redis | One atomic increment, shared by all instances | Allows a burst across a minute boundary |
+| STOMP push for the UI | Updates arrive without polling | The in-memory broker only reaches clients on the same instance |
 
-**📌 List DLQ jobs from API**
-```bash
-curl -H "X-Tenant-Id: user1" "http://localhost:8080/api/jobs?status=DLQ&page=0&size=20"
-```
+## Known limitations
 
-### ✅ Demo 3: Idempotency key deduplication
-**📌 Submit same job twice with same idempotencyKey**
-```bash
-curl -X POST http://localhost:8080/api/jobs \
-  -H "Content-Type: application/json" \
-  -H "X-Tenant-Id: user1" \
-  -d '{"payload":{"type":"demo","shouldFail":false},"idempotencyKey":"idem-1"}'
+- **No authentication.** `X-Tenant-Id` is trusted as sent, and WebSocket topics are open. Put an authenticated gateway in front before any real use.
+- **The running quota is approximate.** Workers that claim at the same instant read the same count, so a tenant can briefly exceed 5 when several instances are running.
+- **Leases are not renewed or checked on completion.** A job that outlives its lease can run twice, and the late worker can still overwrite the result.
+- **A crash does not count as an attempt.** A job that kills its worker every time is reclaimed indefinitely and never reaches the DLQ.
+- **Retries have no backoff.** A failed job is eligible again at the next poll.
+- **Simultaneous requests with the same new idempotency key** create only one job, but the losing request can get a 500 instead of the existing job.
+- **Automated tests** cover application start-up only.
 
-curl -X POST http://localhost:8080/api/jobs \
-  -H "Content-Type: application/json" \
-  -H "X-Tenant-Id: user1" \
-  -d '{"payload":{"type":"demo","shouldFail":false},"idempotencyKey":"idem-1"}'
-```
+## Project documents
 
-**📌 Verify the same jobId is returned and deduplicated=true**
+| Document | Read it for |
+|---|---|
+| [System design guide](docs/SYSTEM_DESIGN.md) | How the queue works and the concepts behind it, explained from the beginning |
+| [Requirements and backlog](docs/PRD.md) | What is planned for v1.0, story by story |
+| [Scaling and ideas](docs/SCALING.md) | How the design would change from 100 thousand to 100 million users |
 
-### ✅ Demo 4: Rate limiting (10 jobs/minute per tenant)
-**📌 Submit 11 jobs quickly (should block at 11)**
-```bash
-for i in {1..11}; do
-  curl -s -X POST http://localhost:8080/api/jobs \
-    -H "Content-Type: application/json" \
-    -H "X-Tenant-Id: user1" \
-    -d "{\"payload\":{\"type\":\"demo\",\"i\":$i},\"idempotencyKey\":\"rate-$i\"}" \
-    && echo ""
-done
-```
+## Roadmap
 
-**📌 Expect HTTP 429 RATE_LIMIT_EXCEEDED for the last one**
-
-### ✅ Demo 5: Concurrency quota (max 5 RUNNING per tenant)
-**📌 Submit many jobs for same tenant**
-```bash
-for i in {1..20}; do
-  curl -s -X POST http://localhost:8080/api/jobs \
-    -H "Content-Type: application/json" \
-    -H "X-Tenant-Id: user1" \
-    -d "{\"payload\":{\"type\":\"demo\"},\"idempotencyKey\":\"conc-$i\"}" \
-    && echo ""
-done
-```
-
-**📌 Observe:**
-- At most 5 jobs show as RUNNING at any time
-- Remaining jobs stay PENDING until slots free up
-
-### ✅ Demo 6: Multi-tenant isolation
-**📌 Submit jobs for tenant user2**
-```bash
-curl -X POST http://localhost:8080/api/jobs \
-  -H "Content-Type: application/json" \
-  -H "X-Tenant-Id: user2" \
-  -d '{"payload":{"type":"demo","shouldFail":false},"idempotencyKey":"u2-1"}'
-```
-
-**📌 In frontend, change tenant input to user2**
-
-**📌 Confirm user2 sees their own summary/jobs only**
-
-### ✅ Demo 7: Metrics + Health checks
-**📌 Health endpoint**
-```bash
-curl http://localhost:8080/actuator/health
-```
-
-**📌 Metrics list**
-```bash
-curl http://localhost:8080/actuator/metrics
-```
-
-**📌 Check job submission count**
-```bash
-curl http://localhost:8080/actuator/metrics/jobs_submitted_total
-```
-
----
-
-## ✅ Design Choices & Tradeoffs
-### 1) Queue implementation: Postgres table instead of Kafka/SQS
-
-**✅ Pros:**
-- Simple setup (only Postgres needed)
-- Durable persistence
-- Easy to inspect/debug via SQL
-- Works well for assignment scale
-
-**⚠️ Cons:**
-- Higher DB load for large throughput systems
-- Not as scalable as dedicated queue systems
-
-### 2) Job claiming: FOR UPDATE SKIP LOCKED
-
-**✅ Pros:**
-- Correct distributed processing (multiple workers safe)
-- No duplicate processing
-- Standard Postgres queue pattern
-
-**⚠️ Cons:**
-- Requires careful indexing and transaction handling
-- DB becomes bottleneck at very high throughput
-
-### 3) Lease-based execution
-
-**✅ Pros:**
-- Jobs recover if worker crashes
-- Avoids permanent stuck RUNNING jobs
-
-**⚠️ Cons:**
-- Needs proper lease duration tuning
-- Reclaiming might re-run a job (at-least-once semantics)
-
-### 4) Retry + DLQ
-
-**✅ Pros:**
-- Transient failures automatically recover
-- Permanent failures don't block the queue
-- DLQ enables manual inspection/debugging
-
-**⚠️ Cons:**
-- Without exponential backoff, retries can happen fast (can be added as enhancement)
-
-### 5) Rate limiting via Redis fixed-window counter
-
-**✅ Pros:**
-- Very fast
-- Works across multiple backend instances
-- Simple to implement
-
-**⚠️ Cons:**
-- Fixed window boundary issue (burst at minute boundary)
-
-### 6) Live updates via WebSocket (STOMP)
-
-**✅ Pros:**
-- Near real-time UI updates
-- Less overhead compared to polling
-
-**⚠️ Cons:**
-- More moving parts than polling
-- Needs tenant-topic separation to avoid leaking data
-
----
-
-## ✅ Improvements / Future Enhancements
-- Exponential backoff retries
-- Separate worker service container (true microservice)
-- Better pagination + search on backend
-- Job cancellation endpoint
-- Persistent job logs table (job_events)
-- Prometheus + Grafana dashboard
-
----
-
-## ✅ Stop Everything
-
-```bash
-docker compose down
-```
-
-**Reset DB:**
-```bash
-docker compose down -v
-```
+Version 1.0 fixes the limitations above, then adds a public live demo with an animated view of the queue at work. The full backlog is in [docs/PRD.md](docs/PRD.md).
