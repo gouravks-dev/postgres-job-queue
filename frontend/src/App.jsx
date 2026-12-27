@@ -15,7 +15,8 @@ export default function App() {
   });
 
   const [jobs, setJobs] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [refreshCount, setRefreshCount] = useState(0);
+  const [settledRequest, setSettledRequest] = useState(null);
 
   // UI state
   const [activeTab, setActiveTab] = useState("ALL"); // ALL | DLQ
@@ -30,59 +31,61 @@ export default function App() {
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
 
-  // ✅ Fetch summary
-  async function loadSummary() {
-    const s = await fetchSummary(tenantId);
-    setSummary(s);
+  // Everything the job list depends on. A new key means a new request.
+  const status = activeTab === "DLQ" ? "DLQ" : statusFilter;
+  const requestKey = JSON.stringify([tenantId, status, page, size, refreshCount]);
+  const loading = settledRequest !== requestKey;
+
+  function refresh() {
+    setRefreshCount((count) => count + 1);
   }
 
-  // ✅ Fetch jobs (server-side)
-  async function loadJobs() {
-    setLoading(true);
-    try {
-      let responsePage;
-
-      if (activeTab === "DLQ") {
-        // DLQ uses dedicated endpoint
-        responsePage = await fetchJobs(tenantId, { status: "DLQ", page, size });
-      } else {
-        // ALL tab
-        responsePage = await fetchJobs(tenantId, {
-          status: statusFilter || undefined,
-          page,
-          size,
-        });
-      }
-
-      setJobs(responsePage.content || []);
-      setTotalPages(responsePage.totalPages ?? 0);
-      setTotalElements(responsePage.totalElements ?? 0);
-    } catch (e) {
-      console.error(e);
-      alert("Failed to load jobs: " + e.message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  // ✅ On tenant change reset everything
-  useEffect(() => {
+  function changeTenant(nextTenantId) {
+    setTenantId(nextTenantId);
     setPage(0);
     setStatusFilter("");
     setSearch("");
-  }, [tenantId]);
+  }
 
-  // ✅ Load summary once + on tenant change
+  // Both effects ignore a reply that arrives after its request is out of date,
+  // so a slow answer for one tenant can never replace the data of another.
   useEffect(() => {
-    loadSummary().catch((e) => console.error(e));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId]);
+    let outdated = false;
 
-  // ✅ Load jobs whenever any list dependency changes
+    fetchSummary(tenantId)
+      .then((nextSummary) => {
+        if (!outdated) setSummary(nextSummary);
+      })
+      .catch((e) => console.error(e));
+
+    return () => {
+      outdated = true;
+    };
+  }, [tenantId, refreshCount]);
+
   useEffect(() => {
-    loadJobs();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId, activeTab, statusFilter, page, size]);
+    let outdated = false;
+
+    fetchJobs(tenantId, { status: status || undefined, page, size })
+      .then((jobsPage) => {
+        if (outdated) return;
+        setJobs(jobsPage.content || []);
+        setTotalPages(jobsPage.totalPages ?? 0);
+        setTotalElements(jobsPage.totalElements ?? 0);
+      })
+      .catch((e) => {
+        if (outdated) return;
+        console.error(e);
+        alert("Failed to load jobs: " + e.message);
+      })
+      .finally(() => {
+        if (!outdated) setSettledRequest(requestKey);
+      });
+
+    return () => {
+      outdated = true;
+    };
+  }, [tenantId, status, page, size, requestKey]);
 
   // ✅ WebSocket live updates
   useJobWebSocket({
@@ -127,10 +130,9 @@ export default function App() {
 
       await submitJob(tenantId, payload, idempotencyKey);
 
-      // optional: refresh page 0 after creating a job
+      // The new job is on the first page
       setPage(0);
-      await loadJobs();
-      await loadSummary();
+      refresh();
     } catch (e) {
       console.error(e);
       alert("Job submission failed: " + e.message);
@@ -161,7 +163,7 @@ export default function App() {
           Tenant:
           <input
             value={tenantId}
-            onChange={(e) => setTenantId(e.target.value)}
+            onChange={(e) => changeTenant(e.target.value)}
             style={{ marginLeft: 8, padding: 6 }}
           />
         </label>
@@ -180,10 +182,7 @@ export default function App() {
         </button>
 
         <button
-          onClick={() => {
-            loadJobs();
-            loadSummary();
-          }}
+          onClick={refresh}
           style={btnStyle}
         >
           Refresh
