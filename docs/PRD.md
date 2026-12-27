@@ -485,10 +485,10 @@ Depends on: JQ-101
 
 #### JQ-104 Upgrade the platform (5 points)
 Depends on: JQ-103
-- [ ] Move to the newest supported Spring Boot 4.x and Java 21, following the official migration guide one step at a time
-- [ ] Rename the package from `com.example.backend` to `com.gouravks.jobqueue`
-- [ ] Remove the duplicate WebSocket dependency and the debug controllers
-- [ ] Add the Prometheus registry library
+- [x] Move to the newest supported Spring Boot 4.x and Java 21, following the official migration guide one step at a time
+- [x] Rename the package from `com.example.backend` to `com.gouravks.jobqueue`
+- [x] Remove the duplicate WebSocket dependency and the debug controllers
+- [x] Add the Prometheus registry library
 
 **Accepted when:** all existing behaviour works, and `/actuator/prometheus` responds locally.
 

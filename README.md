@@ -3,8 +3,8 @@
 A multi-tenant background job queue built on PostgreSQL, with leased workers, automatic retries, a dead letter queue and a live dashboard.
 
 [![CI](https://github.com/gouravks-dev/postgres-job-queue/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gouravks-dev/postgres-job-queue/actions/workflows/ci.yml)
-![Java 17](https://img.shields.io/badge/Java-17-orange)
-![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4-6DB33F)
+![Java 21](https://img.shields.io/badge/Java-21-orange)
+![Spring Boot 4.2](https://img.shields.io/badge/Spring%20Boot-4.2-6DB33F)
 ![PostgreSQL 15](https://img.shields.io/badge/PostgreSQL-15-4169E1)
 ![Redis 7](https://img.shields.io/badge/Redis-7-DC382D)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
@@ -86,7 +86,7 @@ Stop with `docker compose down`. Add `-v` to delete the database as well.
 
 ### Run without containers for the apps
 
-Needs JDK 17 or later and Node 20.19 or later. The backend defaults match `.env.example`.
+Needs JDK 21 or later and Node 20.19 or later. The backend defaults match `.env.example`.
 
 ```bash
 docker compose up -d postgres redis
@@ -185,6 +185,7 @@ The rate limit (10 a minute), running quota (5) and maximum attempts (3) are con
 
 - **Health:** `/actuator/health`, with `/liveness` and `/readiness` probes.
 - **Metrics:** `/actuator/metrics/{name}` for `jobs_submitted_total`, `jobs_completed_total`, `jobs_failed_total`, `jobs_retried_total`, `jobs_dlq_total` and `jobs_concurrency_quota_blocked_total`.
+- **Prometheus:** the same metrics in scrape format at `/actuator/prometheus`.
 - **Logs:** key events carry the tenant and job ID, for example `event=JOB_CLAIMED`.
 
 ## Testing
@@ -207,7 +208,7 @@ Every pull request to `main` must pass the backend tests, frontend checks, a ful
 | Processing | Success, retry, and the dead letter queue after three failures |
 | Submission | Idempotency keys per tenant, and the rate limit |
 | Queries | Tenants cannot see each other's jobs, filters, paging, summary |
-| End to end | Jobs travel from HTTP request to `DONE` or `DLQ` with real workers |
+| End to end | Jobs travel from HTTP request to `DONE` or `DLQ` with real workers, and live updates arrive over WebSocket |
 
 ## Design decisions
 

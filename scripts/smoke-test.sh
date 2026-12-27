@@ -35,5 +35,9 @@ echo "Submitted job $job_id"
 retry 60 job_is_done
 echo "Job finished"
 
+metrics=$(curl --fail --silent --show-error --max-time 10 "$api/actuator/prometheus")
+grep --quiet '^jobs_completed_total ' <<<"$metrics"
+echo "Prometheus metrics are exported"
+
 retry 60 ready "$ui"
 echo "Dashboard is served"
