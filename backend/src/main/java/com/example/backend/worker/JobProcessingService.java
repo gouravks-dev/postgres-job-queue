@@ -20,13 +20,15 @@ public class JobProcessingService {
     private final WsPublisher wsPublisher;
     private final JobSummaryService jobSummaryService;
     private final JobMetrics jobMetrics;
+    private final SimulationProperties simulation;
 
     public JobProcessingService(JobRepository jobRepository, WsPublisher wsPublisher,
-            JobSummaryService jobSummaryService, JobMetrics jobMetrics) {
+            JobSummaryService jobSummaryService, JobMetrics jobMetrics, SimulationProperties simulation) {
         this.jobRepository = jobRepository;
         this.wsPublisher = wsPublisher;
         this.jobSummaryService = jobSummaryService;
         this.jobMetrics = jobMetrics;
+        this.simulation = simulation;
     }
 
     public void process(JobEntity job) {
@@ -65,11 +67,11 @@ public class JobProcessingService {
         // Optional: fail based on payload flag
         boolean shouldFail = payload.has("shouldFail") && payload.get("shouldFail").asBoolean(false);
 
-        // Optional: random failure 10% if not explicitly controlled
-        boolean randomFail = random.nextInt(100) < 10;
+        // Optional: random failure if not explicitly controlled
+        boolean randomFail = random.nextInt(100) < simulation.randomFailurePercent();
 
         // Simulate work time
-        Thread.sleep(2000);
+        Thread.sleep(simulation.workMs());
 
         log.info("Job processed jobId={} tenantId={} payload={}", job.getId(), job.getTenantId(), payload);
 

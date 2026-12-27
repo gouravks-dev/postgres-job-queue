@@ -2,6 +2,7 @@
 
 A multi-tenant background job queue built on PostgreSQL, with leased workers, automatic retries, a dead letter queue and a live dashboard.
 
+[![CI](https://github.com/gouravks-dev/postgres-job-queue/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gouravks-dev/postgres-job-queue/actions/workflows/ci.yml)
 ![Java 17](https://img.shields.io/badge/Java-17-orange)
 ![Spring Boot 3.4](https://img.shields.io/badge/Spring%20Boot-3.4-6DB33F)
 ![PostgreSQL 15](https://img.shields.io/badge/PostgreSQL-15-4169E1)
@@ -12,7 +13,7 @@ Clients submit jobs over REST. Workers claim them from a Postgres table with `FO
 
 The job itself is simulated: a worker sleeps for two seconds, then succeeds or fails. The project is about the queue around it.
 
-**Contents:** [Features](#features) · [Architecture](#architecture) · [Quick start](#quick-start) · [How it works](#how-it-works) · [API](#api) · [WebSocket events](#websocket-events) · [Configuration](#configuration) · [Observability](#observability) · [Design decisions](#design-decisions) · [Known limitations](#known-limitations) · [Documents](#project-documents)
+**Contents:** [Features](#features) · [Architecture](#architecture) · [Quick start](#quick-start) · [How it works](#how-it-works) · [API](#api) · [WebSocket events](#websocket-events) · [Configuration](#configuration) · [Observability](#observability) · [Testing](#testing) · [Design decisions](#design-decisions) · [Known limitations](#known-limitations) · [Documents](#project-documents)
 
 ## Features
 
@@ -79,7 +80,7 @@ curl -X POST http://localhost:8080/api/jobs \
   -d '{"payload": {"type": "demo"}, "idempotencyKey": "job-1"}'
 ```
 
-Set `"shouldFail": true` in the payload to see retries and the DLQ. Other jobs also fail at random about 10% of the time, on purpose, so that retries show up in normal use.
+Set `"shouldFail": true` in the payload to see retries and the DLQ. Other jobs also fail at random about 10% of the time, on purpose, so that retries show up in normal use. Change this with `RANDOM_FAILURE_PERCENT` in `.env`.
 
 Stop with `docker compose down`. Add `-v` to delete the database as well.
 
@@ -186,6 +187,28 @@ The rate limit (10 a minute), running quota (5) and maximum attempts (3) are con
 - **Metrics:** `/actuator/metrics/{name}` for `jobs_submitted_total`, `jobs_completed_total`, `jobs_failed_total`, `jobs_retried_total`, `jobs_dlq_total` and `jobs_concurrency_quota_blocked_total`.
 - **Logs:** key events carry the tenant and job ID, for example `event=JOB_CLAIMED`.
 
+## Testing
+
+Docker must be running, because the backend tests start real Postgres and Redis containers.
+
+```bash
+(cd backend && ./mvnw verify)                             # coverage report in target/site/jacoco
+(cd frontend && npm ci && npm run lint && npm run build)
+bash scripts/smoke-test.sh                                # needs a running stack
+```
+
+Set `RANDOM_FAILURE_PERCENT=0` in `.env` before a smoke test, so the job cannot fail by chance.
+
+Every pull request to `main` must pass the backend tests, frontend checks, a full Docker Compose smoke test and a dependency review. CodeQL scans the code as well.
+
+| Area | What the tests prove |
+|---|---|
+| Claiming | 8 parallel workers never claim one job twice (20 runs), oldest first, expired leases are taken back, valid ones are not |
+| Processing | Success, retry, and the dead letter queue after three failures |
+| Submission | Idempotency keys per tenant, and the rate limit |
+| Queries | Tenants cannot see each other's jobs, filters, paging, summary |
+| End to end | Jobs travel from HTTP request to `DONE` or `DLQ` with real workers |
+
 ## Design decisions
 
 | Decision | Why | Cost |
@@ -204,7 +227,7 @@ The rate limit (10 a minute), running quota (5) and maximum attempts (3) are con
 - **A crash does not count as an attempt.** A job that kills its worker every time is reclaimed indefinitely and never reaches the DLQ.
 - **Retries have no backoff.** A failed job is eligible again at the next poll.
 - **Simultaneous requests with the same new idempotency key** create only one job, but the losing request can get a 500 instead of the existing job.
-- **Automated tests** cover application start-up only.
+- **Test gaps.** The frontend has no automated tests yet, and the limitations above have no tests until they are fixed.
 
 ## Project documents
 

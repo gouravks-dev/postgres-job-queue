@@ -52,5 +52,6 @@ jobs:
     poll-interval-ms: 1000
     lease-seconds: 30
     concurrency: 4
-
-
+  simulation:
+    work-ms: 2000
+    random-failure-percent: 10
