@@ -1,0 +1,57 @@
+name: Bug
+description: Something behaves differently from what the README or the PRD says
+title: "Bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [known limitations](https://github.com/gouravks-dev/postgres-job-queue#known-limitations) first. This issue is public, so remove passwords, tokens and private payloads from anything you paste.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - API
+        - Workers and claiming
+        - Database
+        - Live updates (WebSocket)
+        - Dashboard
+        - Docker or CI
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: For a race condition, include the number of workers and how often it happens, for example 3 of 20 runs.
+      placeholder: |
+        1. docker compose up --build
+        2. Submit a job with ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant lines, for example from `docker compose logs backend`.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Commit and environment
+      placeholder: c028cc6, macOS, Docker Desktop

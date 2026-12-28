@@ -460,16 +460,17 @@ Depends on: none
 - [x] Update its description
 - [x] Add the new `README.md`, `.env.example`, `CLAUDE.md` and `docs/`
 - [x] Remove `README2.md`
-- [ ] Add topics and, after JQ-105, the website link
-- [ ] Add an MIT `LICENSE`, a pull request template and an issue template
+- [x] Add topics (JQ-105 adds the website link)
+- [x] Add an MIT `LICENSE`, a pull request template and issue templates
+- [x] Turn on secret scanning and push protection
 
 **Accepted when:** a fresh clone starts with `cp .env.example .env && docker compose up --build`.
 
 #### JQ-102 Protect `main` and create the board (1 point)
 Depends on: JQ-101
-- [ ] Require a pull request and passing checks on `main`
-- [ ] Create a GitHub Project with Backlog, In progress, Review, Done
-- [ ] Create one issue per story, with points and epic labels
+- [x] Require a pull request and passing checks on `main`
+- [x] Create a GitHub Project with Backlog, Ready, In progress, In review, Done
+- [x] Create one issue per story, with points, sprint and a parent epic
 
 **Accepted when:** a direct push to `main` is refused.
 
@@ -479,7 +480,7 @@ Depends on: JQ-101
 - [x] Write tests for current behaviour first: submit, claim, retry, DLQ
 - [x] GitHub Actions on every pull request: backend tests, frontend lint and build, Docker smoke test
 - [x] Dependabot version updates and CodeQL
-- [ ] Turn on Dependabot alerts and secret scanning in the repository settings
+- [x] Turn on Dependabot alerts in the repository settings
 
 **Accepted when:** a deliberately broken claim query turns CI red.
 
@@ -499,6 +500,7 @@ Depends on: JQ-104
 - [ ] Create Neon, Render and Cloudflare projects for staging. **You** create accounts and enter secrets
 - [ ] Take the API address and allowed origins from configuration
 - [ ] Lock down actuator to health only on public hosts
+- [ ] Add the live link to the repository's website field
 
 **Accepted when:** a merge to `main` appears on the staging link without manual steps. Record the cold start time in the README.
 
