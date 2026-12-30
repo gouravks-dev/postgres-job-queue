@@ -1,0 +1,55 @@
+name: Story
+description: A piece of planned work, small enough for one branch
+title: "JQ-XXX: "
+body:
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: The problem this solves. Mention the PRD problem or requirement if there is one, for example P3 or FR-2.
+    validations:
+      required: true
+  - type: textarea
+    id: tasks
+    attributes:
+      label: Tasks
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: textarea
+    id: accepted
+    attributes:
+      label: Accepted when
+      description: A result that a test or another person can check.
+    validations:
+      required: true
+  - type: dropdown
+    id: points
+    attributes:
+      label: Points
+      description: Complexity and risk, not hours. Split anything bigger than 8.
+      options:
+        - 1 (trivial)
+        - 2 (small)
+        - 3 (normal)
+        - 5 (involved)
+        - 8 (large)
+    validations:
+      required: true
+  - type: input
+    id: depends
+    attributes:
+      label: Depends on
+      placeholder: JQ-202, or none
+  - type: textarea
+    id: done
+    attributes:
+      label: Done means
+      value: |
+        - [ ] Acceptance criteria are covered by automated tests, where they can be
+        - [ ] All checks pass and the pull request is merged
+        - [ ] `docs/SYSTEM_DESIGN.md` matches the change
+        - [ ] I can explain the change without notes
+    validations:
+      required: true

@@ -241,3 +241,7 @@ Every pull request to `main` must pass the backend tests, frontend checks, a ful
 ## Roadmap
 
 Version 1.0 fixes the limitations above, then adds a public live demo with an animated view of the queue at work. The full backlog is in [docs/PRD.md](docs/PRD.md).
+
+## License
+
+[MIT](LICENSE)
